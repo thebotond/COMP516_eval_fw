@@ -1,0 +1,11 @@
+# Python 3.12; direct dependencies from the verified workstation environment.
+numpy==2.5.5
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.9.1
+matplotlib==3.11.2
+nbformat==5.11.1
+ipython==9.18.1
+ipykernel==7.4.0
+jupyterlab==4.6.6
+threadpoolctl==3.8.0

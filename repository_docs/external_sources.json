@@ -1,0 +1,32 @@
+[
+  {
+    "name": "CTAB-GAN-Plus",
+    "url": "https://github.com/Team-TUD/CTAB-GAN-Plus.git",
+    "commit": "6a6f90188cca3dac2c533fd5e8e7f20de074365b"
+  },
+  {
+    "name": "GANBLR",
+    "url": "https://github.com/tulip-lab/ganblr.git",
+    "commit": "02001d4d4c3ec47f5876e9af0a8eb93884ecebc0"
+  },
+  {
+    "name": "GReaT",
+    "url": "https://github.com/tabularis-ai/be_great.git",
+    "commit": "973facf46aa4b37bd131e171ceb6abaf5cb3e951"
+  },
+  {
+    "name": "REaLTabFormer",
+    "url": "https://github.com/worldbank/REaLTabFormer.git",
+    "commit": "73f239643f9ea5abc877f685ce927e986302ac2d"
+  },
+  {
+    "name": "TabDDPM",
+    "url": "https://github.com/yandex-research/tab-ddpm.git",
+    "commit": "b476257dd460b778ba09eb97f7a51d6490fa17f8"
+  },
+  {
+    "name": "TabDiff",
+    "url": "https://github.com/MinkaiXu/TabDiff.git",
+    "commit": "5ecdb3356261aea72716cc9a779f31d7ad083bf4"
+  }
+]

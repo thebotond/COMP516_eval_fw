@@ -1,0 +1,10 @@
+{
+  "created": "2026-11-26T22:06:41.575004+00:00",
+  "deadline_hours": 70,
+  "revision": "bounded_72h",
+  "datasets": [
+    "diabetes",
+    "cvd"
+  ],
+  "notes": "Old Optuna DBs and original scripts left unchanged; fixed-candidate search uses same scoring workers. All test rows sealed."
+}

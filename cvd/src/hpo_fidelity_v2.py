@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+"""Leakage-safe CVD v2 (NO DBP) fidelity-focused Optuna generator training.
+
+Why a NEW runner? The old runner optimised TSTR CVD-status Brier, which
+does not prioritise marginal and pairwise feature fidelity. This
+runner uses a transparent, prespecified multi-component fidelity loss
+and writes per-trial metrics and fitted model checkpoints for each seed.
+
+Runs are durable/resumable. Source TRAIN is fit data; source TUNE is
+only for HPO. Real TEST is never opened here.
+"""
+from __future__ import annotations
+import argparse
+import gc
+import hashlib
+import importlib
+import json
+import logging
+import os
+import random
+import sys
+import time
+import traceback
+from datetime import datetime,timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import optuna
+import pandas as pd
+import torch
+
+from fidelity_objective_v2 import (
+    WEIGHTS,evaluate_fidelity,real_real_noise,screening_failure
+)
+
+ROOT=Path(__file__).resolve().parents[1]
+DATA=ROOT/"data/processed/cvd_v2_nodbp"
+DEST=ROOT/"results/generators/cvd_v2_fidelity"
+RESEARCH_MODELS=(
+    "ctgan","tvae","tabddpm","gaussian_copula",
+    "chow_liu","mixed_gmm","independent_marginals",
+    "ganblrpp","ganblrpp_calibrated",
+)
+CPU_MODELS={
+    "gaussian_copula","chow_liu","mixed_gmm",
+    "independent_marginals","ganblrpp","ganblrpp_calibrated",
+}
+
+
+def timestamp()->str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def digest(path:Path)->str:
+    h=hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda:f.read(1024*1024),b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def atomic_json(path:Path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name(path.name+".tmp")
+    tmp.write_text(json.dumps(data,indent=2,default=str)+"\n")
+    tmp.replace(path)
+
+
+def event(path:Path,name:str,**fields):
+    row={"timestamp_utc":timestamp(),"kind":name,**fields}
+    with path.open("a") as stream:
+        stream.write(json.dumps(row,default=str)+"\n")
+        stream.flush()
+    logging.info("EVENT %s %s",name,fields)
+
+
+def seed_everything(seed:int):
+    random.seed(seed)
+    np.random.seed(seed%(2**32-1))
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def space(trial:optuna.Trial,model:str,smoke:bool)->dict:
+    """Prespecified search ranges, valid for v2 schema and hardware."""
+    if smoke:
+        if model=="ctgan":
+            return {
+                "epochs":2,"batch_size":128,"embedding_dim":32,
+                "g_width":64,"d_width":64,"g_layers":2,"d_layers":2,
+                "generator_lr":2e-4,"discriminator_lr":2e-4,
+                "generator_decay":1e-6,"discriminator_decay":1e-6,
+                "discriminator_steps":1,"pac":8,"log_frequency":True,
+                "enforce_bounds":False,
+            }
+        if model=="tvae":
+            return {
+                "epochs":2,"batch_size":128,"embedding_dim":32,
+                "compress_width":64,"decompress_width":64,
+                "n_layers":2,"l2scale":1e-5,"loss_factor":2,
+                "enforce_bounds":False,
+            }
+        if model=="tabddpm":
+            return {
+                "steps":3,"batch_size":64,"width":64,
+                "dropout":0.,"lr":1e-3,
+                "weight_decay":1e-5,"num_timesteps":16,
+            }
+        if model=="gaussian_copula":
+            return {
+                f"marginal_{c}":"norm"
+                for c in ("age_years","height_cm","weight_kg","sbp")
+            }
+        if model=="chow_liu":
+            return {"n_bins":3,"alpha":.5,"root_strategy":"target"}
+        if model=="mixed_gmm":
+            return {
+                "n_components":2,"covariance_type":"diag",
+                "reg_covar":1e-3,"alpha":.5,"max_iter":10,
+            }
+        if model=="independent_marginals":
+            return {"control":"independent_empirical"}
+        if model=="ganblrpp":
+            return {
+                "k":0,"epochs":1,"warmup_epochs":1,"batch_size":128
+            }
+        return {
+            "k":0,"epochs":0,"warmup_epochs":3,"batch_size":128,
+            "n_components":4,"native_blend":0.,"alpha":2.,
+        }
+    c=lambda name,options:trial.suggest_categorical(name,options)
+    f=lambda name,low,high:trial.suggest_float(name,low,high,log=True)
+    if model=="ctgan":
+        batch=c("batch_size",[256,512,1024])
+        return {
+            "epochs":c("epochs",[300,600,900,1200]),
+            "batch_size":batch,
+            "embedding_dim":c("embedding_dim",[64,128,256]),
+            "g_width":c("g_width",[128,256,512]),
+            "d_width":c("d_width",[128,256,512]),
+            "g_layers":c("g_layers",[2,3]),
+            "d_layers":c("d_layers",[2,3]),
+            "generator_lr":f("generator_lr",7e-5,5e-4),
+            "discriminator_lr":f("discriminator_lr",7e-5,5e-4),
+            "generator_decay":c("generator_decay",[1e-6,1e-5]),
+            "discriminator_decay":c("discriminator_decay",[1e-6,1e-5]),
+            "discriminator_steps":c("discriminator_steps",[1,2]),
+            "pac":8,
+            "log_frequency":c("log_frequency",[True,False]),
+            "enforce_bounds":False,
+        }
+    if model=="tvae":
+        return {
+            "epochs":c("epochs",[350,700,1100,1500]),
+            "batch_size":c("batch_size",[256,512,1024]),
+            "embedding_dim":c("embedding_dim",[64,128,256]),
+            "compress_width":c("compress_width",[128,256,512]),
+            "decompress_width":c("decompress_width",[128,256,512]),
+            "n_layers":c("n_layers",[2,3]),
+            "l2scale":f("l2scale",1e-7,1e-4),
+            "loss_factor":c("loss_factor",[1,2,4,6]),
+            "enforce_bounds":False,
+        }
+    if model=="tabddpm":
+        return {
+            "steps":c("steps",[8000,16000,30000]),
+            "batch_size":c("batch_size",[256,512,1024]),
+            "width":c("width",[128,256,512]),
+            "dropout":c("dropout",[0.,.1,.2]),
+            "lr":f("lr",1e-4,1.5e-3),
+            "weight_decay":f("weight_decay",1e-6,1e-3),
+            "num_timesteps":c("num_timesteps",[500,1000]),
+        }
+    if model=="gaussian_copula":
+        return {
+            "marginal_"+column:c("marginal_"+column,
+                                ["norm","truncnorm","beta","gamma"])
+            for column in ["age_years","height_cm","weight_kg","sbp"]
+        }
+    if model=="chow_liu":
+        return {
+            "n_bins":c("n_bins",[3,5,8,12,16]),
+            "alpha":c("alpha",[.001,.01,.1,1.,5.]),
+            "root_strategy":c("root_strategy",["target","max_information"]),
+        }
+    if model=="mixed_gmm":
+        return {
+            "n_components":c("n_components",[4,8,12,16,24]),
+            "covariance_type":c("covariance_type",["diag","full"]),
+            "reg_covar":c("reg_covar",[1e-5,1e-4,1e-3]),
+            "alpha":c("alpha",[.05,.5,2.]),
+            "max_iter":c("max_iter",[120,240,360]),
+        }
+    if model=="independent_marginals":
+        return {"control":c("control",["independent_empirical"])}
+    if model=="ganblrpp":
+        return {
+            "k":c("k",[0,1]),"epochs":c("epochs",[2,5,10]),
+            "warmup_epochs":c("warmup_epochs",[5,10,20,40]),
+            "batch_size":c("batch_size",[128,256,512]),
+        }
+    if model=="ganblrpp_calibrated":
+        return {
+            "k":c("k",[0,1,2]),
+            "epochs":c("epochs",[0,2,5]),
+            "warmup_epochs":c("warmup_epochs",[5,15,30]),
+            "batch_size":c("batch_size",[128,256]),
+            "n_components":c("n_components",[4,6,8]),
+            "native_blend":c("native_blend",[0.,.05,.2,.5]),
+            "alpha":c("alpha",[.1,1.,5.]),
+        }
+    raise ValueError(model)
+
+
+def load_data(folder:Path,smoke:bool,seed:int):
+    manifest=json.loads((folder/"manifest.json").read_text())
+    schema=json.loads((folder/"schema.json").read_text())
+    if schema["version"]!=2 or "dbp" in schema["all_columns"]:
+        raise ValueError("This campaign requires the version-2 NO-DBP schema.")
+    dtype={c:"string" for c in schema["categorical_columns"]}
+    train=pd.read_csv(folder/"train.csv",dtype=dtype)
+    tune=pd.read_csv(folder/"tune.csv",dtype=dtype)
+    assert list(train.columns)==schema["all_columns"]
+    assert list(tune.columns)==schema["all_columns"]
+    for c in schema["categorical_columns"]:
+        train[c]=train[c].astype(str)
+        tune[c]=tune[c].astype(str)
+    if smoke:
+        train=train.sample(n=700,random_state=seed)
+        tune=tune.sample(n=400,random_state=seed+1)
+    return train.reset_index(drop=True),tune.reset_index(drop=True),schema,manifest
+
+
+def get_generator(model_name:str,device:str,data:Path):
+    module=importlib.import_module("train_"+model_name)
+    module.args=SimpleNamespace(
+        data_dir=data,preview=False,device=device,smoke=False
+    )
+    return module
+
+
+def run(args):
+    model=args.model
+    folder=args.output.expanduser().resolve()
+    folder.mkdir(parents=True,exist_ok=True)
+    logfolder=folder/"trials"
+    logfolder.mkdir(exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(folder/"training.log",mode="a"),
+        ],
+        force=True,
+    )
+    logfile=folder/"events.jsonl"
+    if not logfile.exists():logfile.write_text("")
+    train,tune,schema,data_manifest=load_data(args.data,args.smoke,args.seed)
+    final=folder/"final"
+    finmeta=folder/"final_manifest.json"
+    if finmeta.is_file():
+        print("ALREADY COMPLETED",model,finmeta,flush=True)
+        return
+    module=get_generator(model,args.device,args.data)
+    if args.refit_from is not None:
+        # Independent refit with a new fit seed, exactly the tuning run's
+        # selected parameters and EXACT same source-train/tune hashes.
+        source=args.refit_from.expanduser().resolve()
+        source_manifest=source/"final_manifest.json"
+        best_file=source/"best_params.json"
+        if not source_manifest.is_file() or not best_file.is_file():
+            raise FileNotFoundError(
+                f"Provide a complete HPO run to --refit-from: {source}"
+            )
+        selected=json.loads(source_manifest.read_text())
+        if selected.get("model")!=model:
+            raise ValueError("Model mismatch for repeated fit.")
+        if selected.get("source_file_hashes")!=data_manifest["file_hashes"]:
+            raise ValueError("Repeated fit data provenance mismatch.")
+        if selected.get("is_smoke"):
+            raise ValueError("Cannot publication-refit smoke parameters.")
+        params=json.loads(best_file.read_text())
+        full=pd.concat([train,tune],ignore_index=True)
+        final.mkdir(parents=True,exist_ok=True)
+        seed_final=args.seed+800_003
+        seed_everything(seed_final)
+        event(logfile,"replicate_fit_started",model=model,
+              rows=len(full),source=str(source),seed=seed_final)
+        started=time.monotonic()
+        fitted,sample=module.fit(
+            full.copy(deep=True),params,seed_final,final,False
+        )
+        module.persist(fitted,final)
+        from fidelity_objective_v2 import canonicalize
+        generated=canonicalize(
+            sample(len(full),args.seed+900_005),schema
+        )
+        generated.to_csv(final/"synthetic.csv",index=False)
+        atomic_json(folder/"best_params.json",params)
+        atomic_json(folder/"run_context.json",{
+            "mode":"independent_final_fit",
+            "source_HPO_run":str(source),
+            "seed":args.seed,
+            "data_hashes":data_manifest["file_hashes"],
+            "model":model,
+        })
+        atomic_json(finmeta,{
+            "model":model,"dataset":"cvd_v2_nodbp",
+            "source_HPO_run":str(source),
+            "best_trial":selected["best_trial"],
+            "best_tune_objective":selected["best_tune_objective"],
+            "best_params":params,
+            "source_file_hashes":data_manifest["file_hashes"],
+            "n_development":len(full),
+            "synthetic_n":len(generated),
+            "removed_predictor":"dbp",
+            "seed_final":seed_final,
+            "test_not_accessed":True,
+            "is_smoke":False,
+            "generation_checks":screening_failure(generated,schema),
+            "elapsed_seconds":time.monotonic()-started,
+            "model_methodology_warning":(
+                "GANBLR++ calibrated is a modified Bayesian-network variant."
+                if model=="ganblrpp_calibrated" else None
+            ),
+        })
+        event(logfile,"replicate_fit_completed",
+              model=model,synthetic_n=len(generated),
+              seconds=round(time.monotonic()-started,1))
+        print("REPLICATE_COMPLETE",model,folder,flush=True)
+        return
+    # Frozen experiment identity: don't silently mix data or scoring code
+    # changes into a resumed Optuna study.
+    fingerprint={
+        "model":model,
+        "dataset_schema_sha256":digest(args.data/"schema.json"),
+        "data_train_sha256":data_manifest["file_hashes"]["train"],
+        "data_tune_sha256":data_manifest["file_hashes"]["tune"],
+        "source_sha256s":{
+            file.name:digest(file)
+            for file in [
+                Path(__file__),ROOT/"src/fidelity_objective_v2.py",
+                ROOT/"src/marginal_pairwise_comparison.py",
+                ROOT/"src/generator_common.py",
+                Path(module.__file__),
+            ]
+        },
+        "seed":args.seed,"smoke":args.smoke,
+        "train_rows":len(train),"tune_rows":len(tune),
+        "synth_samples_per_trial":args.samples,
+        "pairwise_rows":args.pair_rows,
+        "metric_weights":WEIGHTS,
+        "device":args.device,
+    }
+    context=folder/"run_context.json"
+    if context.exists():
+        if json.loads(context.read_text())!=fingerprint:
+            raise RuntimeError("Run context differs: refusing unsafe resume.")
+    else:
+        atomic_json(context,fingerprint)
+    (folder/"dataset_provenance.json").write_text(json.dumps({
+        "source_manifest":data_manifest,
+        "schema":schema,
+        "test_not_opened":True,
+    },indent=2)+"\n")
+    noise=folder/"real_real_reference.json"
+    if not noise.is_file():
+        atomic_json(noise,real_real_noise(
+            train,tune,schema,size=min(6000,len(train),len(tune)),
+            seed=args.seed,
+        ))
+    study_path=(folder/"optuna.db").resolve()
+    storage=f"sqlite:///{study_path}"
+    study=optuna.create_study(
+        direction="minimize",
+        study_name=f"fidelity_{model}_cvd_v2_nodbp",
+        storage=storage,load_if_exists=True,
+        sampler=optuna.samplers.TPESampler(
+            seed=args.seed,n_startup_trials=min(8,args.trials),
+            multivariate=True,
+        ),
+    )
+    # Duration per trial can vary enormously (neural vs statistical).
+    required=max(0,args.trials-len(study.trials))
+    event(logfile,"started",model=model,requested_trials=args.trials,
+          completed_existing=len(study.trials),
+          remaining_trials=required)
+    if args.only_refit and not any(
+        t.state==optuna.trial.TrialState.COMPLETE for t in study.trials
+    ):
+        raise RuntimeError("Cannot refit without any complete HPO trial.")
+
+    def objective(trial):
+        t0=time.monotonic()
+        trial_dir=logfolder/f"trial_{trial.number:04d}"
+        trial_dir.mkdir(parents=True,exist_ok=True)
+        params=space(trial,model,args.smoke)
+        atomic_json(trial_dir/"params.json",params)
+        event(logfile,"trial_started",model=model,trial=trial.number,
+              params=params)
+        model_seed=args.seed+trial.number*439
+        seed_everything(model_seed)
+        fitted=None
+        sample=None
+        try:
+            fitted,sample=module.fit(
+                train.copy(deep=True),params,model_seed,trial_dir,args.smoke
+            )
+            # Two synthetic replications reduce noisy hyperparameter
+            # selection; very expensive for TabDDPM, hence smaller samples.
+            parts=[]
+            for rep in range(args.sample_repeats):
+                syn=sample(args.samples,model_seed+77_000+rep*739)
+                score,diagnostic=evaluate_fidelity(
+                    tune,syn,schema,pair_rows=args.pair_rows
+                )
+                parts.append({"score":score,"details":diagnostic})
+            values=[rec["score"] for rec in parts]
+            score=float(np.mean(values))
+            report={
+                "model":model,"trial":trial.number,
+                "params":params,"value":score,
+                "replicate_objectives":values,
+                "replicate_sd":float(np.std(values,ddof=1))
+                               if len(values)>1 else 0.,
+                "replicate_diagnostics":parts,
+                "elapsed_seconds":time.monotonic()-t0,
+            }
+            atomic_json(trial_dir/"fidelity_metrics.json",report)
+            trial.set_user_attr("components",{
+                k:float(np.mean([
+                    p["details"]["components"][k] for p in parts
+                ])) for k in WEIGHTS
+            })
+            trial.set_user_attr("runtime_sec",report["elapsed_seconds"])
+            event(logfile,"trial_completed",model=model,trial=trial.number,
+                  objective=score,seconds=round(report["elapsed_seconds"],1),
+                  components=trial.user_attrs["components"])
+            return score
+        except Exception as error:
+            (trial_dir/"exception.txt").write_text(traceback.format_exc())
+            event(logfile,"trial_failed",trial=trial.number,
+                  error=str(error),elapsed_seconds=time.monotonic()-t0)
+            raise
+        finally:
+            del fitted,sample
+            gc.collect()
+            if torch.cuda.is_available():torch.cuda.empty_cache()
+
+    if required and not args.only_refit:
+        study.optimize(
+            objective,n_trials=required,gc_after_trial=True,
+            catch=(Exception,),
+            show_progress_bar=False,
+        )
+    complete=[
+        t for t in study.trials
+        if t.state==optuna.trial.TrialState.COMPLETE
+        and t.value is not None
+    ]
+    if not complete:
+        raise RuntimeError(
+            f"No successful {model} HPO trials. Inspect trials/*/exception.txt"
+        )
+    best=study.best_trial
+    # Optuna records ONLY suggested parameters; supplement fixed
+    # research settings for full-fit parity.
+    best_params=space_for_completed_best(best,model,args.smoke)
+    atomic_json(folder/"best_params.json",best_params)
+    atomic_json(folder/"study_summary.json",{
+        "model":model,"budget":args.trials,
+        "trials_attempted":len(study.trials),
+        "trials_complete":len(complete),
+        "trials_failed":sum(
+            t.state==optuna.trial.TrialState.FAIL for t in study.trials
+        ),
+        "best_trial_number":best.number,
+        "best_score":best.value,
+        "best_params":best_params,
+        "selection_target":"real TUNE multivariate marginal+pairwise feature fidelity",
+        "outcome_excluded":schema["target"],
+        "fit":"candidate TRAIN only; final TRAIN+TUNE",
+        "test_untouched":True,
+        "score_overlap_warning":"Do not reuse this TUNE score as an unbiased evaluation result.",
+    })
+    event(logfile,"hpo_finished",model=model,best_trial=best.number,
+          best_score=best.value,attempts=len(study.trials))
+    if args.no_refit:
+        print("SEARCH_COMPLETE_NO_REFIT",model,best.value,flush=True)
+        return
+    full=pd.concat([train,tune],ignore_index=True)
+    final.mkdir(parents=True,exist_ok=True)
+    seed_final=args.seed+800_003
+    seed_everything(seed_final)
+    event(logfile,"final_fit_started",model=model,rows=len(full),
+          params=best_params)
+    start=time.monotonic()
+    fitted,sample=module.fit(
+        full.copy(deep=True),best_params,seed_final,final,args.smoke
+    )
+    module.persist(fitted,final)
+    event(logfile,"final_fit_complete",model=model,
+          seconds=round(time.monotonic()-start,1))
+    n_output=512 if args.smoke else len(full)
+    syn=sample(n_output,args.seed+900_005)
+    from fidelity_objective_v2 import canonicalize
+    syn=canonicalize(syn,schema)
+    assert len(syn)==n_output
+    assert list(syn.columns)==schema["all_columns"]
+    assert "dbp" not in syn
+    syn.to_csv(final/"synthetic.csv",index=False)
+    checks=screening_failure(syn,schema)
+    manifest={
+        "model":model,
+        "created_utc":timestamp(),
+        "dataset":"cvd_v2_nodbp",
+        "source_train_rows":len(train),
+        "source_tune_rows":len(tune),
+        "n_development":len(full),
+        "synthetic_n":len(syn),
+        "columns":schema["all_columns"],
+        "removed_predictor":"dbp",
+        "best_trial":best.number,
+        "best_tune_objective":float(best.value),
+        "best_params":best_params,
+        "study_trials":len(study.trials),
+        "fitted_on":"TRAIN+TUNE, real TEST sealed",
+        "hpo_target":"Prespecified feature marginal+pairwise fidelity; outcome excluded",
+        "seed_hpo":args.seed,
+        "seed_final":seed_final,
+        "seed_sample":args.seed+900_005,
+        "source_file_hashes":data_manifest["file_hashes"],
+        "schema_sha256":fingerprint["dataset_schema_sha256"],
+        "source_script_hashes":fingerprint["source_sha256s"],
+        "model_methodology_warning":(
+            "ganblrpp_calibrated is a modified BN research variant, "
+            "not original GANBLR++"
+        ) if model=="ganblrpp_calibrated" else None,
+        "test_not_accessed":True,
+        "generation_checks":checks,
+        "is_smoke":args.smoke,
+    }
+    atomic_json(finmeta,manifest)
+    event(logfile,"completed",model=model,saved_csv=str(
+        (final/"synthetic.csv").resolve()
+    ),best_objective=float(best.value))
+    print("MODEL_COMPLETED",model,"best",best.value,
+          "size",len(syn),"folder",folder,flush=True)
+    del fitted,sample
+    gc.collect()
+
+
+def space_for_completed_best(trial:optuna.trial.FrozenTrial,
+                             model:str,smoke:bool)->dict:
+    """Reconstitute fixed non-suggested params for top trial refitting."""
+    if smoke:
+        # Fixed smoke settings also need to be reconstituted.
+        class Dummy:
+            def suggest_categorical(self,name,values):return values[0]
+            def suggest_float(self,name,a,b,log=False):return a
+        return space(Dummy(),model,True)
+    out=dict(trial.params)
+    if model=="ctgan":
+        out.update({
+            "pac":8,"enforce_bounds":False,
+        })
+    if model=="tvae":
+        out["enforce_bounds"]=False
+    if model=="independent_marginals":
+        out["control"]="independent_empirical"
+    return out
+
+
+def build_cli():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model",required=True,choices=RESEARCH_MODELS)
+    p.add_argument("--data",type=Path,default=DATA)
+    p.add_argument("--output",type=Path)
+    p.add_argument("--trials",type=int,default=24)
+    p.add_argument("--seed",type=int,default=42)
+    p.add_argument("--samples",type=int,default=7000)
+    p.add_argument("--pair-rows",type=int,default=6000)
+    p.add_argument("--sample-repeats",type=int,default=2)
+    p.add_argument("--device",choices=["cpu","cuda"],default="cuda")
+    p.add_argument("--smoke",action="store_true")
+    p.add_argument("--no-refit",action="store_true")
+    p.add_argument("--only-refit",action="store_true")
+    p.add_argument("--refit-from",type=Path,default=None,
+                   help="Independent final fit from a completed HPO run.")
+    args=p.parse_args()
+    if args.output is None:
+        args.output=DEST/args.model
+    if args.smoke:
+        args.output=args.output/"SMOKE_ONLY"
+        args.trials=1
+        args.samples=256
+        args.pair_rows=200
+        args.sample_repeats=1
+    if args.model in CPU_MODELS:
+        args.device="cpu"
+    if args.trials<1 or args.samples<100 or args.sample_repeats<1:
+        p.error("Invalid trial/sample/replication budget")
+    return args
+
+
+if __name__=="__main__":
+    args=build_cli()
+    run(args)
