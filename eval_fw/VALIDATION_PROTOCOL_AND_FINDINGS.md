@@ -6,7 +6,7 @@
 
 ## 1. Research aims and prespecified follow-up protocol
 
-The initial pilot is documented in `09_framework_validation.ipynb` and
+The initial pilot is documented in `1_eval_fw_validation.ipynb` and
 `validation_outputs/pilot_20261206_180012/`. It motivated the present independent
 follow-up. The follow-up evaluates the reliability of the existing framework
 using four finite probability mechanisms: analytical, parity, CVD-derived and
@@ -32,7 +32,7 @@ nonzero scenario–severity combinations, 19,680 distortion trials and 1,200 nul
 evaluation trials, excluding reference and matching draws.
 
 The earlier proposed five-block, 100-repetition profile remains available in
-notebook 09. The bounded follow-up uses three blocks and 40 repetitions to
+the validation notebook. The bounded follow-up uses three blocks and 40 repetitions to
 permit all distortion families and finer detection grids within the available
 computational resources. Within-block estimates have greater Monte Carlo
 uncertainty at this replication count. Between-block intervals describe
@@ -128,14 +128,14 @@ metric, and reduced minus one core metric are calibrated using independent
 population-null matching draws. Pilot scales are held fixed; the maximum over
 the candidate metric units defines the panel statistic. Independent null
 evaluation draws estimate achieved false-alarm rates. Targeted detection
-requires an exceedance at a population-affected metric unit. Paired differences
+requires detection at a population-affected metric unit. Paired differences
 are evaluated on the same distortion trials.
 
 The following conservative operational criteria are fixed for the follow-up:
 - A candidate addition warrants adoption when the mean targeted detection
   improvement is at least 10 percentage points in a relevant nonzero
   scenario, at least two of the three calibration blocks show an improvement
-  of at least 10 percentage points, and the achieved mean null exceedance
+  of at least 10 percentage points, and the achieved mean false-alarm
   rates differ by at most 3 percentage points. Effects and intervals across
   the remaining mechanisms are considered before implementation.
 - A core metric warrants removal only when its reduced-panel exclusion
@@ -158,7 +158,7 @@ differences, achieved null rates and numerical coverage are archived.
 
 ## 4. Software provenance and implementation checks
 
-`08_unified_million_evaluation.ipynb` supplies the statistical kernels;
+`0_eval_fw.ipynb` supplies the statistical kernels;
 `framework_validation.py` executes selected cells in a separate namespace.
 The original evaluation and pilot results are preserved. A versioned copy of
 the validation implementation precedes the follow-up edits. The kernel and
@@ -194,7 +194,7 @@ The completed study comprises four mechanisms, three independently sampled calib
 
 ### Reference calibration
 
-Mean individual core-diagnostic null exceedance frequencies:
+Mean false-alarm rates across core diagnostics:
 
 | mechanism | Marginal | Pairwise | Conditional | Higher order | Decision |
 | --- | --- | --- | --- | --- | --- |
@@ -203,7 +203,7 @@ Mean individual core-diagnostic null exceedance frequencies:
 | diabetes | 4.43% | 6.01% | 4.62% | 5.12% | 9.83% |
 | parity | 5.43% | 3.50% | 4.70% | 5.06% | 8.67% |
 
-The statistical constructs have mean frequencies between 3.50% and 6.05%. These are descriptive averages across dependent diagnostics; the complete-null family exceedance frequencies and block-level uncertainty are archived separately. The original decision reference continues to exhibit elevated null rates.
+The statistical constructs have mean frequencies between 3.50% and 6.05%. These are descriptive averages across dependent diagnostics; the complete-null family false-alarm rates and block-level uncertainty are archived separately. The original decision reference continues to exhibit elevated null rates.
 
 ### Decision-boundary and estimation-variability study
 
@@ -214,11 +214,11 @@ The statistical constructs have mean frequencies between 3.50% and 6.05%. These 
 | diabetes | 13.33% | 7.31% | 1.34% |
 | parity | 11.71% | 11.30% | 0.97% |
 
-These rates average across core decision diagnostics. For parity, original threshold-0.5 disagreement exceeded its limit in 59.17% of the 120 null trials; audit-conditioned bootstrap yielded 58.33%, and pooled permutation yielded 3.33%. Parity's budget-0.2 disagreement exceeded its original limit in 44.17% of trials, compared with 0% under permutation. Diabetes-derived threshold-0.3 disagreement and excess loss each exceeded the original limit in 39.17% of null trials and yielded 0% permutation exceedances. Decision boundary concentration and the fitted training model both contribute to the observed variability.
+These rates average across core decision diagnostics. For parity, original threshold-0.5 disagreement exceeded its limit in 59.17% of the 120 null trials; audit-conditioned bootstrap yielded 58.33%, and pooled permutation yielded 3.33%. Parity's budget-0.2 disagreement exceeded its original limit in 44.17% of trials, compared with 0% under permutation. Diabetes-derived threshold-0.3 disagreement and excess loss each exceeded the original limit in 39.17% of null trials and yielded a permutation false-alarm rate of 0%. Decision boundary concentration and the fitted training model both contribute to the observed variability.
 
-The permutation reference has conservative empirical rates under the iid common-distribution null. The separate alternative experiment shows 77.78% mean decision-diagnostic exceedances for maximum matched-X attenuation in the analytical mechanism, compared with 84.81% under original bootstrap; mean permutation exceedances for matched-H attenuation are 5.56%. The alternative study uses 15 trials at each selected severity, so sensitivity estimates have substantial uncertainty. The additive logistic learner exhibits limited sensitivity to pure parity reversal because the outcome interaction is outside its additive representation.
+The permutation reference has conservative empirical rates under the iid common-distribution null. The separate alternative experiment shows a mean detection rate of 77.78% across decision diagnostics for maximum matched-X attenuation in the analytical mechanism, compared with 84.81% under original bootstrap; the mean permutation detection rate for matched-H attenuation is 5.56%. The alternative study uses 15 trials at each selected severity, so sensitivity estimates have substantial uncertainty. The additive logistic learner exhibits limited sensitivity to pure parity reversal because the outcome interaction is outside its additive representation.
 
-The default real-generator reference remains the descriptive development bootstrap, with explicit interpretation metadata. The audit-conditioned and pooled-permutation options are available in notebook 08. The latter uses exact multivariate hypergeometric group counts, a common audit set and a conservative Monte Carlo probability. Its conditional validity requires exchangeable training labels. Synthetic data generated by models trained on the real development sample generally violate exchangeability; a nested generator-aware calibration experiment is required for inferential claims in this setting. All three reference methods retain the original raw decision loss, action disagreement and net benefit estimands. The new decision-details export includes probability differences and boundary proximity/tie fractions.
+The default real-generator reference remains the descriptive development bootstrap, with explicit interpretation metadata. The audit-conditioned and pooled-permutation options are available in the evaluation notebook. The latter uses exact multivariate hypergeometric group counts, a common audit set and a conservative Monte Carlo probability. Its conditional validity requires exchangeable training labels. Synthetic data generated by models trained on the real development sample generally violate exchangeability; a nested generator-aware calibration experiment is required for inferential claims in this setting. All three reference methods retain the original raw decision loss, action disagreement and net benefit estimands. The new decision-details export includes probability differences and boundary proximity/tie fractions.
 
 ### Minimum detectable distortion
 
@@ -235,7 +235,7 @@ The finer grid yields the following selected first tested severities attaining 8
 | parity | parity_attenuation | common_margin_interaction_tvd | 0.05 | 0.01485 | 0.86667 |
 | parity | parity_reversal | common_margin_interaction_tvd | 0.025 | 0.01485 | 0.85 |
 
-The severity grid estimates are mechanism-specific. Their interpretation depends on the underlying mechanism and experimental configuration. The report retains every tested severity, coverage and achieved detection rate. The univariate location and parity results distinguish metrics with similar reference correlations. At complete parity reversal, higher-order localisation recall is 100%, precision is approximately 65.97%, and conditional-leaf recall is approximately 84.72%. Multiple correlated diagnostic exceedances reduce localisation precision.
+The severity grid estimates are mechanism-specific. Their interpretation depends on the underlying mechanism and experimental configuration. The report retains every tested severity, coverage and achieved detection rate. The univariate location and parity results distinguish metrics with similar reference correlations. At complete parity reversal, higher-order localisation recall is 100%, precision is approximately 65.97%, and conditional-leaf recall is approximately 84.72%. Multiple correlated diagnostic detections reduce localisation precision.
 
 ### Matched predictor distortions
 

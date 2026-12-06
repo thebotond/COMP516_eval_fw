@@ -124,14 +124,14 @@ def build_report(run,show=True):
     nsum=pd.DataFrame(rows);nsum.to_csv(r.root/'null_summary.csv',index=False)
     for n,g in nsum.groupby('n_synthetic'):
         table=pd.DataFrame([{'Mechanism':DISPLAY.get(mech,mech),**{c:pct(h.loc[h.construct.eq(c),'mean_false_alarm'].iloc[0]) if c in set(h.construct) else 'Inapplicable' for c in CON}} for mech,h in g.groupby('mechanism',sort=False)])
-        r.table(f'01_null_n{n}','Empirical null exceedance frequencies',table,
+        r.table(f'01_null_n{n}','Empirical false-alarm rates',table,
                 'Mean proportion of evaluable core diagnostics exceeding their reference limits across independent null trials. Nominal reference-tail probability: '+f'{s["alpha"]:.0%}.'+'',True)
         fig,axs=plt.subplots(1,len(g.mechanism.unique()),figsize=(4.1*len(g.mechanism.unique()),3.8),squeeze=False,layout='constrained',sharey=True)
         for ax,(mech,h) in zip(axs.flat,g.groupby('mechanism',sort=False)):
             h=h.set_index('construct').reindex(CON);ax.bar(range(len(h)),h.mean_false_alarm,color=BLUE)
             ax.axhline(s['alpha'],ls='--',color=ORANGE);ax.set_xticks(range(len(h)),['Marginal','Pairwise','Conditional','Higher','Decision'],rotation=45,ha='right')
             ax.set_title(DISPLAY.get(mech,mech));ax.yaxis.set_major_formatter(PercentFormatter(1));ax.set_ylim(bottom=0)
-        axs.flat[0].set_ylabel('Mean null exceedance frequency');fig.suptitle(f'Null calibration, synthetic n = {n:,}',weight='bold')
+        axs.flat[0].set_ylabel('Mean false-alarm rate');fig.suptitle(f'Null calibration, synthetic n = {n:,}',weight='bold')
         r.fig(f'01_null_figure_n{n}','Null calibration',fig,'The dashed line indicates the nominal reference-tail probability. Independent null trials use fresh samples from the defined baseline distribution.',True)
     # Detection of known affected metric estimands. Units within each replicate remain dependent.
     affected=d[d.known_affected&d.role.eq('core')&d.family.ne('null')].copy()
@@ -232,9 +232,9 @@ def build_report(run,show=True):
     # Original notebook-08 higher-order family calibration, including coverage constraints.
     fam=ps[ps.panel.str.startswith('08 family:')&ps.family.eq('null')].copy()
     if not fam.empty:
-        r.table('05_higher_family_null','Higher-order family null exceedance rates',
+        r.table('05_higher_family_null','Higher-order family false-alarm rates',
             pd.DataFrame({'Mechanism':fam.mechanism.map(DISPLAY),'Synthetic n':fam.n_synthetic.map(lambda n:f'{n:,}'),'Family':fam.panel.str.replace('08 family: ','',regex=False),'Null rate':fam.reference_any.map(pct)}),
-            'The pilot scales and family limits follow notebook 08. Null samples originate independently from the baseline distribution.')
+            'The pilot scales and family limits follow the evaluation notebook. Null samples originate independently from the baseline distribution.')
     pp=ps[ps.family.ne('null')&ps.panel.isin(['reduced','expanded'])].pivot(index=pk[:-1],columns='panel',values='matched_targeted').reset_index()
     if not pp.empty:
         pp['expanded_minus_reduced']=pp.expanded-pp.reduced;pp.to_csv(r.root/'reduced_expanded_comparison.csv',index=False)
@@ -247,7 +247,7 @@ def build_report(run,show=True):
             ax.set_aspect('equal');ax.xaxis.set_major_formatter(PercentFormatter(1));ax.yaxis.set_major_formatter(PercentFormatter(1));ax.legend(frameon=False,fontsize=8)
             ax.set_title(DISPLAY.get(mech,mech)+': reduced and expanded panels',weight='bold',loc='left')
             r.fig(f'06_panel_comparison_{mech}_n{n}','Reduced and expanded panel detection',fig,
-                  'Points represent construct–distortion combinations at the highest tested severity. Detection requires an exceedance at an affected diagnostic. Both panels use independently matched nominal null limits.',True)
+                  'Points represent construct–distortion combinations at the highest tested severity. Detection requires detection at an affected diagnostic. Both panels use independently matched nominal null limits.',True)
     full=ps[ps.panel.eq('expanded')][pk[:-1]+['matched_targeted']].rename(columns={'matched_targeted':'expanded_detection'})
     inc=ps[ps.panel.str.startswith('without:')].merge(full,on=pk[:-1],how='left')
     inc['metric_removed']=inc.panel.str.removeprefix('without:');inc['incremental_detection']=inc.expanded_detection-inc.matched_targeted

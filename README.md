@@ -32,7 +32,7 @@ Both notebooks resolve the project root from the working directory. EVAL_FW_PROJ
 
 ## Study scope
 
-The CVD outcome is recorded prevalent disease status. The diabetes outcome is recorded 30-day readmission. Decision examples use hypothetical classification costs and allocation constraints. Reference discrepancies describe sampling-relative discrepancies; formal inference for fitted synthetic generators requires additional generator-aware validation. The independent simulation study uses four finite-support mechanisms and coarsened healthcare distributions. See the validation record for the revised metric panel, experimental findings and outstanding validation tasks.
+The CVD outcome is recorded prevalent disease status. The diabetes outcome is recorded 30-day readmission. Decision examples use hypothetical classification costs and allocation constraints. Detected discrepancies describe departures beyond empirical reference limits; formal inference for fitted synthetic generators requires additional generator-aware validation. The independent simulation study uses four finite-support mechanisms and coarsened healthcare distributions. See the validation record for the revised metric panel, experimental findings and outstanding validation tasks.
 
 ## Sources and attribution
 

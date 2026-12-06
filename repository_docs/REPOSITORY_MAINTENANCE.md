@@ -2,11 +2,11 @@
 
 ## Housekeeping — 6 December 2026
 
-The active research interface comprises notebooks 08 and 09 and their supporting Python modules. Superseded evaluation notebooks, intermediate unified reports and redundant snapshots were relocated to a local sibling archive, with a relocation manifest and copies of the edited files. The original data, trained checkpoints, synthetic samples, historical reference CSVs and completed evaluation and validation results remain local. The original training scripts retain their source hashes for compatibility with saved manifests.
+The active research interface comprises 0_eval_fw.ipynb and 1_eval_fw_validation.ipynb and their supporting Python modules. Superseded evaluation notebooks, intermediate unified reports and redundant snapshots were relocated to a local sibling archive, with a relocation manifest and copies of the edited files. The original data, trained checkpoints, synthetic samples, historical reference CSVs and completed evaluation and validation results remain local. The original training scripts retain their source hashes for compatibility with saved manifests.
 
 The active evaluation code received explanatory function and calculation comments. Statically unused imports were removed from supporting modules. Notebook prose and report captions were reviewed for scientific language; damaged LaTeX in the validation notebook was repaired. The active notebooks use repository-relative paths, with an environment override for nonstandard launch locations. The saved notebook outputs were cleared to reduce size, remove embedded local paths and avoid publishing experimental record-level outputs. Existing local HTML reports remain available.
 
-Notebook 09 reads the frozen validation kernel in eval_fw/archive/08_validation_protocol_20261206.ipynb. The source-cell fingerprint remains:
+The validation notebook reads the frozen validation kernel in eval_fw/archive/08_validation_protocol_20261206.ipynb. The source-cell fingerprint remains:
 
     f717d55d3116cdea5d9acfd66f4a0d61d2ebd0131b373a024506e75326020a96
 

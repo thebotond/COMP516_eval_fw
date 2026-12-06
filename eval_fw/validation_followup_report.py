@@ -50,7 +50,7 @@ def decision_report(root):
             ax.bar(x+(j-1)*width,subset[c],width,label=l)
         ax.axhline(.05,ls='--',c='gray');ax.yaxis.set_major_formatter(PercentFormatter(1))
         ax.set_xticks(x,[DISPLAY.get(i,i) if isinstance(i,str) else DISPLAY.get(i[0],i[0])+'\n'+i[1] for i in subset.index],rotation=25,ha='right')
-    axs[0].set_title('Mean null exceedance frequency');axs[1].set_title('Decision rules with highest original null rates')
+    axs[0].set_title('Mean false-alarm rate');axs[1].set_title('Decision rules with highest original null rates')
     axs[0].legend(frameon=False,fontsize=8)
     for ext in ['png','svg']:fig.savefig(root/f'decision_null_comparison.{ext}',dpi=300)
     plt.close(fig)

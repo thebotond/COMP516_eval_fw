@@ -140,16 +140,16 @@ class Report:
         return pd.DataFrame([{'Model':self.label[s],**{mname(m):count_text(g[(g.source==s)&(g.metric==m)]) for m in metrics}} for s in self.names])
     # Export construct and metric summaries separately from support and composition.
     def metric_tables(self):
-        note='Reference exceedances among evaluable diagnostics, n/N (%). NE indicates an unavailable estimate. Reference limits are unadjusted; support diagnostics are reported separately.'
-        self.heading('1. Overall comparison','Entries summarise reference exceedances for each evaluation construct. Conditional fidelity includes the weighted mean and maximum supported distances. Support diagnostics are summarised separately.')
+        note='Detected discrepancies among evaluable diagnostics, n/N (%). NE indicates an unavailable estimate. Reference limits are unadjusted; support diagnostics are reported separately.'
+        self.heading('1. Overall comparison','Entries summarise detected discrepancies for each evaluation construct. Conditional fidelity includes the weighted mean and maximum supported distances. Support diagnostics are summarised separately.')
         # Insufficient synthetic mass was labelled core by the calculation code. Separate it from fidelity summaries.
         core=self.core[~self.core.metric.eq('synthetic_insufficient_mass')]
         overview=pd.DataFrame([{'Model':self.label[s],**{c:count_text(core[(core.source==s)&(core.construct==c)]) for c in CONSTRUCTS if c in set(core.construct)}} for s in self.names])
         numeric=core.assign(evaluable=core.status.eq('ok'),flagged=core.status.eq('ok')&core.alarm.eq(True)).groupby(['source','construct']).agg(planned=('unit','size'),evaluable=('evaluable','sum'),flagged=('flagged','sum')).reset_index()
         numeric['flagged_fraction']=numeric.flagged/numeric.evaluable.replace(0,np.nan)
         numeric.to_csv(self.root/'construct_fidelity_counts.csv',index=False)
-        self.table('01_construct_overview','Table 1. Reference exceedances by evaluation construct',overview,note,True)
-        # Summarise reference exceedances separately for each construct.
+        self.table('01_construct_overview','Table 1. Detected discrepancies by evaluation construct',overview,note,True)
+        # Summarise detected discrepancies separately for each construct.
         for c in CONSTRUCTS:
             d=core[core.construct==c]
             if d.empty:continue
@@ -163,9 +163,9 @@ class Report:
                 ax.set_yticks(y,[self.label[s] for s in ss]);ax.invert_yaxis();ax.set_xlim(0,1.13)
                 ax.xaxis.set_major_formatter(PercentFormatter(1));ax.set_xlabel('Proportion of evaluable diagnostics exceeding the reference limit')
                 ax.axvline(self.alpha,color=GREY,ls='--',lw=1,label='Nominal reference-tail probability')
-                ax.set_title(f'{c}: reference exceedances',loc='left',weight='bold')
+                ax.set_title(f'{c}: detected discrepancies',loc='left',weight='bold')
                 ax.legend(loc='lower left',bbox_to_anchor=(0,-.31),frameon=False,fontsize=8)
-                self.figure(f'01_{slug(c)}_overview_p{i:02}',f'{c}: reference exceedances',fig,note)
+                self.figure(f'01_{slug(c)}_overview_p{i:02}',f'{c}: detected discrepancies',fig,note)
         order={'Marginal':['Wasserstein Distance','KS statistic','TVD','Hellinger'],
                'Pairwise':["Spearman's rho","Bias-corrected Cramer's V",'Correlation ratio eta^2','Mutual information','Bivariate JSD'],
                'Conditional':['conditional_weighted','conditional_worst'],
@@ -175,9 +175,9 @@ class Report:
             g=core[core.construct==c];ms=[m for m in ms if m in set(g.metric)]
             if not ms:continue
             self.heading(c+' results' if c!='Decision' else 'Decision fidelity and utility',
-                         'Entries report the frequency of empirical reference exceedances for each model and metric.')
-            self.table('02_'+slug(c)+'_metrics',c+': reference exceedances by metric',self.counts_table(g,ms),note,True)
-        # Support summaries use exceedance counts.
+                         'Entries report the proportion of detected discrepancies for each model and metric.')
+            self.table('02_'+slug(c)+'_metrics',c+': detected discrepancies by metric',self.counts_table(g,ms),note,True)
+        # Support summaries use counts of detected discrepancies.
         for c in ['Marginal','Conditional','Higher order']:
             g=self.results[(self.results.construct==c)&(self.results.role.eq('support')|self.results.metric.eq('synthetic_insufficient_mass'))]
             if g.empty:continue
@@ -305,7 +305,7 @@ class Report:
             self.figure(f'21_joint_jsd_{i:02}_{slug(s)}',self.label[s]+' bivariate JSD',fig,'Darker blue = larger raw joint-distribution discrepancy; 0 = identical discretised joint distribution. Cross = above reference. Grey cells = diagonal, duplicate triangle or unavailable pair. Same colour scale for every model.',i==1)
         # Summarise localised discrepancies separately for each metric.
         self.top_tables(d,'22_pairwise',5)
-    # Localise selected reference exceedances using the documented ordering rule.
+    # Localise selected detected discrepancies using the documented ordering rule.
     def top_tables(self,d,prefix,k):
         for m in d.metric.unique():
             rows=[]
@@ -315,7 +315,7 @@ class Report:
                 h=g[g.source==s].sort_values(['tail_probability','excess'],ascending=[True,False]).head(k)
                 for r in h.itertuples():rows.append({'Model':self.label[s],'Location':uname(r.unit),'Observed':fmt(r.observed,4),'Reference limit':fmt(r.threshold,4)})
             self.table(prefix+'_'+slug(m),'Localisation: '+mname(m),pd.DataFrame(rows),
-                       f'For each model, up to {k} reference exceedances are selected in ascending order of empirical tail probability, with ties ordered by decreasing excess. Selection is exploratory.')
+                       f'For each model, up to {k} detected discrepancies are selected in ascending order of empirical tail probability, with ties ordered by decreasing excess. Selection is exploratory.')
     # Summarise weighted and maximum conditional distances and partition rules.
     def conditional(self):
         d=self.core[(self.core.construct=='Conditional')&~self.core.metric.eq('synthetic_insufficient_mass')]
@@ -382,7 +382,7 @@ class Report:
                 else:row[FAMILY.get(fam,fam)]='Unavailable'
             rows.append(row)
         self.table('40_higher_order_families','Higher-order family maxima / reference limits',pd.DataFrame(rows),
-                   'An asterisk denotes an exceedance of the complete-null family reference limit. Strong family-wise error control requires additional validation. Coverage is reported separately.',True)
+                   'An asterisk denotes a family-level detection relative to the complete-null reference limit. Strong family-wise error control requires additional validation. Coverage is reported separately.',True)
         for fam in fs:
             h=f[f.family==fam]
             self.table('41_coverage_'+slug(fam),FAMILY.get(fam,fam)+': family coverage',
@@ -397,7 +397,7 @@ class Report:
                 ax.barh(y,val,color=[self.colors[s] for s in ss],height=.55)
                 ax.axvline(1,color=ORANGE,ls='--');ax.set_yticks(y,[self.label[s] for s in ss]);ax.invert_yaxis()
                 ax.set_xlabel('Observed family maximum / reference limit');ax.set_title(FAMILY.get(fam,fam),loc='left',fontsize=10)
-            self.figure(f'40_higher_family_ratios_p{i:02}','Higher-order family exceedance ratios',fig,
+            self.figure(f'40_higher_family_ratios_p{i:02}','Reference-normalised higher-order family discrepancies',fig,
                         'Ratios above unity exceed the family reference limit. Each ratio is standardised to its corresponding family reference distribution.',i==1)
         self.top_tables(self.core[self.core.construct=='Higher order'],'42_triplets',3)
 
@@ -479,7 +479,7 @@ class Report:
                 ax.set_title('Decision agreement — '+kind+' rules\nSolid: observed; dashed: matched reference limit',loc='left',weight='bold',fontsize=11)
                 ax.legend(frameon=False,ncol=2,fontsize=8)
                 self.figure(f'53_disagreement_{kind}_p{i:02}','Decision disagreement — '+kind,fig,
-                    'The fraction of audit individuals whose action differs between synthetic-trained and real-trained decision models. A solid curve above its dashed curve indicates a reference exceedance.',False)
+                    'The fraction of audit individuals whose action differs between synthetic-trained and real-trained decision models. A solid curve above its dashed curve indicates a detected discrepancy.',False)
 
         # Display threshold-specific net benefit.
         g=d[d.scenario=='threshold']
@@ -576,7 +576,7 @@ class Report:
         d=self.results.copy()
         c=self.core
         valid=c[c.status.eq('ok')]
-        self.heading('Variable-level results','Each variable has separate marginal and conditional tables. Relationship summaries report the number of reference exceedances involving that variable. A relationship may contribute to the summaries of several variables.')
+        self.heading('Variable-level results','Each variable has separate marginal and conditional tables. Relationship summaries report the number of detected discrepancies involving that variable. A relationship may contribute to the summaries of several variables.')
         # Compact tables by variable, with observed values and the matched limits.
         def values(g,metrics):
             rows=[]
@@ -592,7 +592,7 @@ class Report:
                     else:row[mname(m)]='Unavailable'
                 rows.append(row)
             return pd.DataFrame(rows)
-        note='Cells contain the observed distance / matched empirical reference limit. An asterisk indicates a reference exceedance.'
+        note='Cells contain the observed distance / matched empirical reference limit. An asterisk indicates a detected discrepancy.'
         variable_summary=[]
         for v in self.cols:
             marg=c[(c.construct=='Marginal')&c.unit.eq(v)]
@@ -618,7 +618,7 @@ class Report:
                         row={'Model':self.label[r.source]}
                         if np.isfinite(r.real_score) and np.isfinite(r.synthetic_score):
                             row.update({'Real association':fmt(r.real_score,4),'Synthetic association':fmt(r.synthetic_score,4)})
-                        row.update({'Observed discrepancy':fmt(r.observed,4),'Reference limit':fmt(r.threshold,4),'Exceedance':'Yes' if r.alarm==True else 'No' if r.status=='ok' else 'Unavailable'})
+                        row.update({'Observed discrepancy':fmt(r.observed,4),'Reference limit':fmt(r.threshold,4),'Detected discrepancy':'Yes' if r.alarm==True else 'No' if r.status=='ok' else 'Unavailable'})
                         rows.append(row)
                     self.table(f'62_{slug(v)}_{slug(m)}',vname(v)+' × '+vname(target)+': '+mname(m),pd.DataFrame(rows),
                                'The discrepancy is evaluated against the matched real–real reference distribution. Association estimates describe the observed relationship.')
@@ -636,8 +636,8 @@ class Report:
                         r=g[(g.variable==v)&(g.source==src)].iloc[0]
                         row[self.label[src]]=f'{r.exceedances}/{r.evaluable}'+(f'; {r.planned-r.evaluable} NE' if r.planned>r.evaluable else '') if r.evaluable else 'Unavailable'
                     rows.append(row)
-                self.table(f'63_{slug(con)}_variable_summary_m{page:02}',con+': variable-level reference exceedances',pd.DataFrame(rows),
-                           'Entries are exceedances / evaluable diagnostics. NE indicates an unavailable estimate. Pairwise and higher-order relationships contribute to the summary of every constituent variable.',con in ('Marginal','Conditional') and page==1)
+                self.table(f'63_{slug(con)}_variable_summary_m{page:02}',con+': variable-level detected discrepancies',pd.DataFrame(rows),
+                           'Entries are detected discrepancies / evaluable diagnostics. NE indicates an unavailable estimate. Pairwise and higher-order relationships contribute to the summary of every constituent variable.',con in ('Marginal','Conditional') and page==1)
         # Outcome relevance uses a separate development-validation experiment.
         pred_path=self.run/'predictor_relevance.csv'
         if pred_path.exists():
@@ -696,7 +696,7 @@ class Report:
                 files=r['files'].split('; ');png=next((x for x in files if x.endswith('.png')),'')
                 links=' · '.join(f'<a href="{esc(x)}">{Path(x).suffix[1:].upper()}</a>' for x in files)
                 cards.append(f'<article><h3>{esc(r["title"])}</h3><p>{esc(r["caption"])}</p><p>{links}</p><a href="{esc(png)}"><img loading="lazy" src="{esc(png)}" alt="{esc(r["title"])}"></a></article>')
-        (self.root/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Evaluation report</title><style>body{font:16px system-ui;color:#1b2733;max-width:1150px;margin:32px auto;padding:0 20px;background:#f4f7fa}article{background:white;padding:22px;margin:18px 0;border:1px solid #dbe3eb;border-radius:8px}img{max-width:100%;height:auto}h1,h2,h3{color:#204b72}a{color:#006aa0}nav{background:white;padding:15px}</style><h1>Publication report</h1><p>'+esc(lines[2])+'</p><p>Descriptive reference exceedances are summarised by construct. NE indicates an unavailable estimate.</p><nav><a href="#main">Main outputs</a> · <a href="#variables">Variable-level results</a> · <a href="#supplement">Supplementary outputs</a> · <a href="index.csv">Export index</a> · <a href="variable_diagnostic_counts.csv">Variable-level counts</a></nav>'+''.join(cards)+'</html>',encoding='utf-8')
+        (self.root/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Evaluation report</title><style>body{font:16px system-ui;color:#1b2733;max-width:1150px;margin:32px auto;padding:0 20px;background:#f4f7fa}article{background:white;padding:22px;margin:18px 0;border:1px solid #dbe3eb;border-radius:8px}img{max-width:100%;height:auto}h1,h2,h3{color:#204b72}a{color:#006aa0}nav{background:white;padding:15px}</style><h1>Publication report</h1><p>'+esc(lines[2])+'</p><p>Detected discrepancies are summarised by construct. NE indicates an unavailable estimate.</p><nav><a href="#main">Main outputs</a> · <a href="#variables">Variable-level results</a> · <a href="#supplement">Supplementary outputs</a> · <a href="index.csv">Export index</a> · <a href="variable_diagnostic_counts.csv">Variable-level counts</a></nav>'+''.join(cards)+'</html>',encoding='utf-8')
         live={x for r in self.catalog for x in r['files'].split('; ')}
         for folder in (self.tables,self.figures):
             for f in folder.iterdir():

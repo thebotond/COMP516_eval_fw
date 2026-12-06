@@ -50,7 +50,7 @@ def study(name,block,out,seed=20271221,B=199,R=100,n=1000000,alternative=False):
     def audit_sample():
         ix=rng.choice(len(d),N,p=p)
         return d.iloc[ix].reset_index(drop=True),ix
-    # Match the training model in notebook 08; refit with the original weighted logistic procedure.
+    # Match the training model in the evaluation notebook; refit with the original weighted logistic procedure.
     ca,ci=en.cal, pd.MultiIndex.from_frame(d).get_indexer(pd.MultiIndex.from_frame(en.cal))
     pdv=en.dev_w/en.dev_w.sum()
     # Reuse the same reference training predictions for both the fixed and the current audit.
@@ -63,7 +63,7 @@ def study(name,block,out,seed=20271221,B=199,R=100,n=1000000,alternative=False):
     lim=old.quantile(.95,interpolation='higher').to_dict()
     records=[];ties=[];tick=time.perf_counter()
     # Vectorise policy comparison across refits. Ranking follows the same stable
-    # audit-order tie rule as notebook 08.
+    # audit-order tie rule as the evaluation notebook.
     # Evaluate common decision rules across a matrix of reference predictions.
     def batch_scores(a,b,ix,audit):
         a,b=a[:,ix],b[:,ix];y=audit.y.eq('1').to_numpy();out={}

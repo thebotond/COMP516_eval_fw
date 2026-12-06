@@ -2,7 +2,7 @@
 
 ## Operational notebook
 
-Execute 08_unified_million_evaluation.ipynb in a clean kernel. Configure DATASET (cvd, diabetes or custom), SOURCES and the decision parameters in the configuration cell.
+Execute 0_eval_fw.ipynb in a clean kernel. Configure DATASET (cvd, diabetes or custom), SOURCES and the decision parameters in the configuration cell.
 
 | Setting | Current project configuration |
 |---|---|
@@ -47,7 +47,7 @@ Each run writes diagnostic estimates, settings, source manifests, conditional an
 
 ## Scientific validation
 
-Notebook 09 documents the initial pilot and independent follow-up. Its simulation engine uses the frozen pre-selection notebook in archive/08_validation_protocol_20261206.ipynb. The code-cell SHA-256 is recorded in the experiment settings. The frozen notebook contains the exact executed numerical cells; generated outputs have been removed. The archived confirmatory Python implementation preserves the historical simulation source.
+The validation notebook documents the initial pilot and independent follow-up. Its simulation engine uses the frozen pre-selection notebook in archive/08_validation_protocol_20261206.ipynb. The code-cell SHA-256 is recorded in the experiment settings. The frozen notebook contains the exact executed numerical cells; generated outputs have been removed. The archived confirmatory Python implementation preserves the historical simulation source.
 
 Profiles include smoke, pilot, confirmatory, final and sample_size. The completed confirmatory study uses 3 calibration blocks, 1,000 reference replications and 40 distortion trials at each tested severity for each block. The extended final and sample-size profiles remain available. Select mechanisms and families in the configuration. For the confirmatory profile, the locked settings from confirmatory_validation.py take precedence.
 
@@ -68,3 +68,8 @@ For each completed mechanism directory, metric_selection.py runs the core deleti
 The fixed candidate panel follows the independent addition and deletion study. The combined revised panel and full-scale sample-size sensitivity remain outstanding. The pooled-permutation reference assumes exchangeable training labels and an independent audit sample; fitted generators introduce dependence. The default development-bootstrap decision reference is descriptive. See VALIDATION_PROTOCOL_AND_FINDINGS.md for the complete protocol and interpretation.
 
 Historical construct notebooks, superseded unified implementations and intermediate reports are retained in the local research archive. The current repository exposes the two active notebooks and the frozen validation source. Large results, records and checkpoints are intentionally excluded from Git.
+
+
+### Reporting terminology
+
+A detected discrepancy is a diagnostic above its empirical reference limit, or a detection under the configured permutation rule. Detection under an independent common-distribution null is termed a false alarm; detection under a known alternative characterises sensitivity. The reference-normalised discrepancy is the observed metric divided by its positive reference limit. Historical CSV column names and archived validation source remain stable for compatibility. Existing saved reports can be regenerated with the revised labels using the reporting functions.

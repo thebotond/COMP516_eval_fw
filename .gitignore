@@ -25,8 +25,8 @@
 /tests/*
 !/tests/smoke.py
 /eval_fw/*
-!/eval_fw/08_unified_million_evaluation.ipynb
-!/eval_fw/09_framework_validation.ipynb
+!/eval_fw/0_eval_fw.ipynb
+!/eval_fw/1_eval_fw_validation.ipynb
 !/eval_fw/*.py
 !/eval_fw/README.md
 !/eval_fw/requirements.txt

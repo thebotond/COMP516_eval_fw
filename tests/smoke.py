@@ -22,7 +22,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="eval-fw-smoke-") as tmp:
         output = Path(tmp)
-        notebook = nbformat.read(EVAL / "08_unified_million_evaluation.ipynb", as_version=4)
+        notebook = nbformat.read(EVAL / "0_eval_fw.ipynb", as_version=4)
         namespace = {}
         # Execute the actual notebook cells with a reduced reference budget.
         # Explicitly override output settings to protect research results.
@@ -41,7 +41,7 @@ def main():
 
         # Execute the validation notebook in a separate namespace with data-independent
         # mechanisms. Keep the simulation output outside the project directory.
-        validation = nbformat.read(EVAL / "09_framework_validation.ipynb", as_version=4)
+        validation = nbformat.read(EVAL / "1_eval_fw_validation.ipynb", as_version=4)
         validation_namespace = {}
         for i, cell in enumerate(validation.cells):
             if cell.cell_type != "code":

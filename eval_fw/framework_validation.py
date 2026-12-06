@@ -1,4 +1,4 @@
-"""Monte Carlo validation using the numerical kernels in notebook 08.
+"""Monte Carlo validation using the numerical kernels in the evaluation notebook.
 
 Finite-support designs permit exact multinomial sampling of million-row tables.
 All probability masses and transformations are archived. Real-data designs use
@@ -140,7 +140,7 @@ def read_core():
     codes={i:nb.cells[i].source for i in indices}
     fingerprint=hashlib.sha256('\n'.join(codes.values()).encode()).hexdigest()
     required={7:'class DirectProfile',9:'def summarize',11:'def difference',13:'class DecisionDesign',14:'def decision_values'}
-    assert all(x in codes[i] for i,x in required.items()),'Notebook 08 code layout changed; inspect adapter'
+    assert all(x in codes[i] for i,x in required.items()),'Evaluation notebook code layout changed; inspect adapter'
     return codes,fingerprint
 
 class Engine:
@@ -181,7 +181,7 @@ class Engine:
         for c in COLS:
             for m,v in e['weighted_marginal'](P,A,Z,c).items():add('Marginal',c,m,v,'support' if 'mass' in m else 'core')
             # Expanded marginal candidates evaluated on the same discretised support;
-            # numeric bins follow notebook 08's fixed development intervals.
+            # numeric bins follow the evaluation notebook's fixed development intervals.
             aa=marginal(a,P.codes[c]);bb=marginal(b,P.codes[c]);pa=aa/aa.sum();pb=bb/bb.sum()
             # Common fixed smoothing for KL and PSI, with explicit recorded definition.
             eps=1e-12;u=(pa+eps)/(pa+eps).sum();v=(pb+eps)/(pb+eps).sum()
@@ -434,7 +434,7 @@ def run(settings,out,mechanisms=None):
                     kk=[k for k in core if k[0]==con];ee=[k for k in extra if k[0]==con]
                     for label,keys in [('reduced',kk),('expanded',kk+ee)]+[(f'without:{m}',[k for k in kk+ee if k[2]!=m]) for m in sorted(set(k[2] for k in kk+ee))]+[(f'add:{m}',kk+[k for k in ee if k[2]==m]) for m in sorted(set(k[2] for k in ee))]:
                         panel_defs[con,label]=max_panel(ref,keys,settings['pilot'],settings['alpha'])
-                # Reproduce notebook 08's original family statistic and scale floor.
+                # Reproduce the evaluation notebook's original family statistic and scale floor.
                 e=engine.e;href={}
                 for t in e['TRIPLETS']:
                     u=' | '.join(t);href[t]={k[2]:ref[k].to_numpy() for k in ref if k[0]=='Higher order' and k[1]==u}
